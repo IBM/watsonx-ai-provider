@@ -2,6 +2,8 @@
 
 [opencode](https://opencode.ai/) is a terminal-based AI coding agent that consumes Vercel AI SDK providers via npm. This guide sets up `watsonx-ai-provider` as a custom provider in opencode so you can pick watsonx.ai models from the model picker.
 
+> **Version:** opencode loads AI SDK 6 (spec v3) providers. `watsonx-ai-provider` 3.x targets AI SDK 7 (spec v4) and won't load there, so use the 2.x line with opencode until it moves to AI SDK 7.
+
 ## Prerequisites
 
 - [opencode](https://opencode.ai/docs/) installed

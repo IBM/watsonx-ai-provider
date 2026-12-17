@@ -58,7 +58,7 @@ Release notes live on [GitHub Releases](https://github.com/IBM/watsonx-ai-provid
 
 ### Workflows
 
-**`.github/workflows/ci.yml`** runs on every PR/push to `main` (paths-filtered to `package/**`). Type-checks, runs unit tests, and builds. Tested against Node 20 and 22.
+**`.github/workflows/ci.yml`** runs on every PR/push to `main` (paths-filtered to `package/**`). Type-checks, runs unit tests, and builds. Tested against Node 22, 24 and 26.
 
 **`.github/workflows/release.yml`** runs when a GitHub Release is published. It checks out the tagged commit, fails if the tag isn't `v<package.json version>`, runs typecheck/tests/build, and runs `npm publish --provenance` (with `--tag next` for pre-releases). It runs on Node 24, whose bundled npm (≥ 11.5.1) supports Trusted Publishing.
 
@@ -122,4 +122,4 @@ If `npm publish` itself succeeded, that version is taken on npm for good; bump t
 ### Tests failing in CI
 
 - Run locally: `cd package && npm run typecheck && npm test`
-- CI tests on Node 20 and 22. If you need to debug, install the matching Node version locally with `nvm` or similar.
+- CI tests on Node 22, 24 and 26. If you need to debug, install the matching Node version locally with `nvm` or similar.

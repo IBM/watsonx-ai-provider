@@ -1,7 +1,7 @@
 import {
-  type LanguageModelV3CallOptions,
-  type LanguageModelV3FunctionTool,
-  type SharedV3Warning,
+  type LanguageModelV4CallOptions,
+  type LanguageModelV4FunctionTool,
+  type SharedV4Warning,
 } from '@ai-sdk/provider';
 
 interface WatsonxToolDefinition {
@@ -26,7 +26,7 @@ type WatsonxToolChoice =
 export interface PreparedTools {
   tools?: WatsonxToolDefinition[];
   toolChoice?: WatsonxToolChoice;
-  toolWarnings: SharedV3Warning[];
+  toolWarnings: SharedV4Warning[];
 }
 
 /**
@@ -35,9 +35,9 @@ export interface PreparedTools {
  * function tools) and forwards the optional `strict` flag when present.
  */
 export function prepareWatsonxTools(
-  options: Pick<LanguageModelV3CallOptions, 'tools' | 'toolChoice'>
+  options: Pick<LanguageModelV4CallOptions, 'tools' | 'toolChoice'>
 ): PreparedTools {
-  const toolWarnings: SharedV3Warning[] = [];
+  const toolWarnings: SharedV4Warning[] = [];
 
   if (!options.tools || options.tools.length === 0) {
     return { toolWarnings };
@@ -54,7 +54,7 @@ export function prepareWatsonxTools(
   }
 
   const tools: WatsonxToolDefinition[] = options.tools
-    .filter((tool): tool is LanguageModelV3FunctionTool => tool.type === 'function')
+    .filter((tool): tool is LanguageModelV4FunctionTool => tool.type === 'function')
     .map((tool) => {
       const fn: WatsonxToolDefinition['function'] = {
         name: tool.name,

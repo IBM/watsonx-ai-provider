@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { type Mock, vi } from 'vitest';
 
 /**
  * Creates a mock fetch response for testing API calls.
@@ -8,7 +8,7 @@ export function createMockFetch(options: {
   status?: number;
   headers?: Record<string, string>;
   throwError?: Error;
-}) {
+}): Mock {
   const { response = {}, status = 200, headers = {}, throwError } = options;
 
   if (throwError) {
@@ -38,7 +38,7 @@ export function createMockStreamFetch(options: {
   chunks: string[];
   status?: number;
   headers?: Record<string, string>;
-}) {
+}): Mock {
   const { chunks, status = 200, headers = {} } = options;
 
   return vi.fn().mockImplementation(() => {

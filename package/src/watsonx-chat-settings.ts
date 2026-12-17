@@ -25,7 +25,7 @@ export type WatsonxChatModelId =
 /**
  * watsonx.ai-specific options passed via `providerOptions.watsonx` on a call.
  * Standard generation parameters (temperature, topP, topK, maxOutputTokens,
- * stopSequences) live on LanguageModelV3CallOptions and should be passed there.
+ * stopSequences) live on LanguageModelV4CallOptions and should be passed there.
  */
 export const watsonxLanguageModelOptions = z.object({
   /**
@@ -49,7 +49,7 @@ export const watsonxLanguageModelOptions = z.object({
    * Models without reasoning capability (e.g. `ibm/granite-4-h-small`)
    * accept the field but produce no `reasoning_content` regardless.
    *
-   * On AI SDK v7 the top-level `reasoning` call option maps here too; this
+   * The top-level `reasoning` call option maps here too; this
    * setting wins when both are set.
    */
   reasoningEffort: z.enum(['low', 'medium', 'high']).optional(),

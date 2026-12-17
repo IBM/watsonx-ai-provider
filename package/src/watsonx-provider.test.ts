@@ -47,7 +47,7 @@ describe('createWatsonx', () => {
       expect(model).toBeInstanceOf(WatsonxChatLanguageModel);
       expect(model.modelId).toBe('ibm/granite-4-h-small');
       expect(model.provider).toBe('watsonx.chat');
-      expect(model.specificationVersion).toBe('v3');
+      expect(model.specificationVersion).toBe('v4');
     });
 
     it('should support chat() method', () => {
@@ -270,7 +270,7 @@ describe('createWatsonx', () => {
       expect(model).toBeInstanceOf(WatsonxEmbeddingModel);
       expect(model.modelId).toBe('ibm/granite-embedding-107m-multilingual');
       expect(model.provider).toBe('watsonx.embedding');
-      expect(model.specificationVersion).toBe('v3');
+      expect(model.specificationVersion).toBe('v4');
     });
 
     it('should pass embedding settings to the model instance', () => {
