@@ -4,7 +4,7 @@ import * as readline from "node:readline/promises";
 import dotenv from "dotenv";
 import { z } from "zod";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const terminal = readline.createInterface({
   input: process.stdin,

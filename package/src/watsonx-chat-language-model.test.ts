@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { APICallError } from '@ai-sdk/provider';
 import { WatsonxChatLanguageModel } from './watsonx-chat-language-model';
-import type { LanguageModelV3CallOptions } from '@ai-sdk/provider';
+import type {
+  LanguageModelV4CallOptions,
+  LanguageModelV4ToolResultOutput,
+  SharedV4FileData,
+} from '@ai-sdk/provider';
 import {
   createMockFetch,
   createMockChatResponse,
@@ -19,7 +23,7 @@ function createTestModel(modelId = 'ibm/granite-4-h-small') {
 }
 
 // Helper to create a simple prompt
-function createSimplePrompt(text = 'Hello'): LanguageModelV3CallOptions['prompt'] {
+function createSimplePrompt(text = 'Hello'): LanguageModelV4CallOptions['prompt'] {
   return [{ role: 'user', content: [{ type: 'text', text }] }];
 }
 
@@ -36,7 +40,7 @@ describe('WatsonxChatLanguageModel', () => {
   describe('model properties', () => {
     it('should have correct specification version', () => {
       const model = createTestModel();
-      expect(model.specificationVersion).toBe('v3');
+      expect(model.specificationVersion).toBe('v4');
     });
 
     it('should have correct provider name', () => {
@@ -659,14 +663,13 @@ describe('WatsonxChatLanguageModel', () => {
       });
     });
 
-    // ai@7 forwards its top-level `reasoning` option to v3 models; it isn't in
-    // LanguageModelV3CallOptions, hence the cast.
+    // Cast: tests also pass reasoning levels the spec doesn't define.
     async function generateWith(options: Record<string, unknown>) {
       const model = createTestModel('openai/gpt-oss-120b');
       const result = await model.doGenerate({
         prompt: createSimplePrompt(),
         ...options,
-      } as LanguageModelV3CallOptions);
+      } as LanguageModelV4CallOptions);
       const chatCall = (global.fetch as ReturnType<typeof vi.fn>).mock.calls.find(
         (call) => call[0].includes('/ml/v1/text/chat')
       );
@@ -756,7 +759,7 @@ describe('WatsonxChatLanguageModel', () => {
       const result = await model.doStream({
         prompt: createSimplePrompt(),
         reasoning: 'xhigh',
-      } as LanguageModelV3CallOptions);
+      } as LanguageModelV4CallOptions);
 
       expect(result.request?.body).toMatchObject({ reasoning_effort: 'high' });
       const { value: firstPart } = await result.stream.getReader().read();
@@ -764,6 +767,188 @@ describe('WatsonxChatLanguageModel', () => {
         type: 'stream-start',
         warnings: [expect.objectContaining({ type: 'compatibility', feature: 'reasoning' })],
       });
+    });
+  });
+  describe('v4 prompt shapes', () => {
+    beforeEach(() => {
+      global.fetch = vi.fn().mockImplementation((url: string) => {
+        if (url.includes('iam.cloud.ibm.com')) {
+          return createMockFetch({ response: createMockIAMResponse() })();
+        }
+        return createMockFetch({ response: createMockChatResponse({}) })();
+      });
+    });
+
+    async function sentMessages(prompt: LanguageModelV4CallOptions['prompt']) {
+      await createTestModel().doGenerate({ prompt });
+      const chatCall = (global.fetch as ReturnType<typeof vi.fn>).mock.calls.find(
+        (call) => call[0].includes('/ml/v1/text/chat')
+      );
+      return JSON.parse(chatCall![1].body).messages;
+    }
+
+    function userFile(
+      data: SharedV4FileData,
+      mediaType: string
+    ): LanguageModelV4CallOptions['prompt'] {
+      return [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Look' },
+            { type: 'file', data, mediaType },
+          ],
+        },
+      ];
+    }
+
+    it('sends image bytes as a base64 data URI', async () => {
+      const messages = await sentMessages(
+        userFile({ type: 'data', data: new Uint8Array([1, 2, 3]) }, 'image/png')
+      );
+      expect(messages[0].content[1]).toEqual({
+        type: 'image_url',
+        image_url: { url: 'data:image/png;base64,AQID' },
+      });
+    });
+
+    it('sends a base64 string image as a data URI', async () => {
+      const messages = await sentMessages(
+        userFile({ type: 'data', data: 'AQID' }, 'image/jpeg')
+      );
+      expect(messages[0].content[1].image_url.url).toBe('data:image/jpeg;base64,AQID');
+    });
+
+    it('resolves a top-level "image" media type from the bytes', async () => {
+      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+      const messages = await sentMessages(userFile({ type: 'data', data: png }, 'image'));
+      expect(messages[0].content[1].image_url.url).toMatch(/^data:image\/png;base64,/);
+    });
+
+    it('passes image URLs through', async () => {
+      const messages = await sentMessages(
+        userFile({ type: 'url', url: new URL('https://example.com/cat.png') }, 'image/png')
+      );
+      expect(messages[0].content[1]).toEqual({
+        type: 'image_url',
+        image_url: { url: 'https://example.com/cat.png' },
+      });
+    });
+
+    it('sends inline text documents as text parts', async () => {
+      const messages = await sentMessages(
+        userFile({ type: 'text', text: 'file contents' }, 'text/plain')
+      );
+      expect(messages[0].content[1]).toEqual({ type: 'text', text: 'file contents' });
+    });
+
+    it('rejects provider references', async () => {
+      await expect(
+        sentMessages(userFile({ type: 'reference', reference: { watsonx: 'f1' } }, 'image/png'))
+      ).rejects.toThrow(/no file store/);
+    });
+
+    it('rejects non-image files', async () => {
+      await expect(
+        sentMessages(userFile({ type: 'data', data: 'AQID' }, 'application/pdf'))
+      ).rejects.toThrow(/only supports image/);
+    });
+
+    function toolResult(
+      output: LanguageModelV4ToolResultOutput
+    ): LanguageModelV4CallOptions['prompt'] {
+      return [
+        {
+          role: 'tool',
+          content: [{ type: 'tool-result', toolCallId: 'call-1', toolName: 't', output }],
+        },
+      ];
+    }
+
+    it('sends the denial reason for execution-denied tool results', async () => {
+      const messages = await sentMessages(
+        toolResult({ type: 'execution-denied', reason: 'User said no' })
+      );
+      expect(messages[0]).toEqual({ role: 'tool', tool_call_id: 'call-1', content: 'User said no' });
+    });
+
+    it('sends a default message for execution-denied without a reason', async () => {
+      const messages = await sentMessages(toolResult({ type: 'execution-denied' }));
+      expect(messages[0].content).toBe('Tool call execution denied.');
+    });
+
+    it('joins text-only content tool results', async () => {
+      const messages = await sentMessages(
+        toolResult({
+          type: 'content',
+          value: [
+            { type: 'text', text: 'line 1' },
+            { type: 'text', text: 'line 2' },
+          ],
+        })
+      );
+      expect(messages[0].content).toBe('line 1\nline 2');
+    });
+
+    it('serializes content tool results that include files', async () => {
+      const value = [
+        { type: 'text' as const, text: 'chart' },
+        { type: 'file' as const, data: { type: 'url' as const, url: new URL('https://x.test/a.png') }, mediaType: 'image/png' },
+      ];
+      const messages = await sentMessages(toolResult({ type: 'content', value }));
+      expect(JSON.parse(messages[0].content)).toEqual(JSON.parse(JSON.stringify(value)));
+    });
+  });
+
+  describe('stream finish reason', () => {
+    function mockStream(lines: string[]) {
+      global.fetch = vi.fn().mockImplementation((url: string) => {
+        if (url.includes('iam.cloud.ibm.com')) {
+          return createMockFetch({ response: createMockIAMResponse() })();
+        }
+        const stream = new ReadableStream({
+          start(controller) {
+            for (const line of lines) {
+              controller.enqueue(new TextEncoder().encode(`data: ${line}\n\n`));
+            }
+            controller.close();
+          },
+        });
+        return Promise.resolve(
+          new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+        );
+      });
+    }
+
+    async function finishPart() {
+      const result = await createTestModel().doStream({ prompt: createSimplePrompt() });
+      const parts: Array<{ type: string }> = [];
+      const reader = result.stream.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value);
+      }
+      return parts.find((p) => p.type === 'finish') as unknown as {
+        finishReason: { unified: string };
+      };
+    }
+
+    it('reports interrupted when the stream ends without a finish_reason', async () => {
+      mockStream(['{"choices":[{"delta":{"content":"Hi"}}]}']);
+      expect((await finishPart()).finishReason.unified).toBe('interrupted');
+    });
+
+    it('keeps interrupted when a tool call was in progress', async () => {
+      mockStream([
+        '{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"t","arguments":"{\\"a\\""}}]}}]}',
+      ]);
+      expect((await finishPart()).finishReason.unified).toBe('interrupted');
+    });
+
+    it('reports stop when finish_reason arrives', async () => {
+      mockStream(['{"choices":[{"delta":{"content":"Hi"},"finish_reason":"stop"}]}']);
+      expect((await finishPart()).finishReason.unified).toBe('stop');
     });
   });
 });

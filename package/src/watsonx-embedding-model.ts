@@ -1,7 +1,8 @@
 import {
-  type EmbeddingModelV3,
-  type EmbeddingModelV3CallOptions,
-  type EmbeddingModelV3Result,
+  type EmbeddingModelV4,
+  type EmbeddingModelV4CallOptions,
+  type EmbeddingModelV4Result,
+  type SharedV4Warning,
   TooManyEmbeddingValuesForCallError,
 } from '@ai-sdk/provider';
 import {
@@ -20,8 +21,8 @@ import { watsonxErrorHandler } from './watsonx-error';
 
 // --- Main Embedding Model Class ---
 
-export class WatsonxEmbeddingModel implements EmbeddingModelV3 {
-  readonly specificationVersion = 'v3' as const;
+export class WatsonxEmbeddingModel implements EmbeddingModelV4 {
+  readonly specificationVersion = 'v4' as const;
 
   readonly modelId: WatsonxEmbeddingModelId;
   readonly settings: WatsonxEmbeddingSettings;
@@ -52,13 +53,22 @@ export class WatsonxEmbeddingModel implements EmbeddingModelV3 {
     return this.config.provider;
   }
 
-  async doEmbed(options: EmbeddingModelV3CallOptions): Promise<EmbeddingModelV3Result> {
+  async doEmbed(options: EmbeddingModelV4CallOptions): Promise<EmbeddingModelV4Result> {
     if (options.values.length > this.maxEmbeddingsPerCall) {
       throw new TooManyEmbeddingValuesForCallError({
         provider: this.provider,
         modelId: this.modelId,
         maxEmbeddingsPerCall: this.maxEmbeddingsPerCall,
         values: options.values,
+      });
+    }
+
+    const warnings: SharedV4Warning[] = [];
+    if (options.dimensions != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'dimensions',
+        details: 'watsonx.ai embeddings always return the model\'s native dimensions.',
       });
     }
 
@@ -111,7 +121,7 @@ export class WatsonxEmbeddingModel implements EmbeddingModelV3 {
         headers: responseHeaders,
         body: rawValue ?? response,
       },
-      warnings: [],
+      warnings,
     };
   }
 }

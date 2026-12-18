@@ -1,8 +1,9 @@
 import type {
-  LanguageModelV3FinishReason,
-  LanguageModelV3ResponseMetadata,
-  LanguageModelV3Usage,
-  SharedV3Warning,
+  LanguageModelV4CallOptions,
+  LanguageModelV4FinishReason,
+  LanguageModelV4ResponseMetadata,
+  LanguageModelV4Usage,
+  SharedV4Warning,
 } from '@ai-sdk/provider';
 
 /**
@@ -14,7 +15,7 @@ export function getResponseMetadata(value: {
   id?: string | null;
   model_id?: string | null;
   created?: number | null;
-}): LanguageModelV3ResponseMetadata {
+}): LanguageModelV4ResponseMetadata {
   return {
     id: value.id ?? undefined,
     modelId: value.model_id ?? undefined,
@@ -28,8 +29,8 @@ export function getResponseMetadata(value: {
 export function convertFinishReason(
   reason: string,
   hasToolCalls = false
-): LanguageModelV3FinishReason {
-  let unified: LanguageModelV3FinishReason['unified'];
+): LanguageModelV4FinishReason {
+  let unified: LanguageModelV4FinishReason['unified'];
   switch (reason) {
     case 'stop':
     case 'eos_token':
@@ -55,20 +56,8 @@ export function convertFinishReason(
   return { unified, raw: reason };
 }
 
-/**
- * AI SDK 7's top-level `reasoning` call option. It isn't part of the v3 spec,
- * but ai@7's v3 compatibility adapter forwards it to v3 models. ai@6 never
- * sets it.
- */
-export type WatsonxReasoningLevel =
-  | 'provider-default'
-  | 'none'
-  | 'minimal'
-  | 'low'
-  | 'medium'
-  | 'high'
-  | 'xhigh'
-  | 'max';
+/** The top-level `reasoning` call option. */
+export type WatsonxReasoningLevel = LanguageModelV4CallOptions['reasoning'];
 
 /**
  * Maps the top-level `reasoning` level onto wx.ai's `reasoning_effort`, which
@@ -77,7 +66,7 @@ export type WatsonxReasoningLevel =
  */
 export function mapReasoningEffort(
   reasoning: WatsonxReasoningLevel | undefined,
-  warnings: SharedV3Warning[]
+  warnings: SharedV4Warning[]
 ): 'low' | 'medium' | 'high' | undefined {
   switch (reasoning) {
     case undefined:
@@ -151,7 +140,7 @@ export function convertUsage(
       }
     | null
     | undefined
-): LanguageModelV3Usage {
+): LanguageModelV4Usage {
   if (usage == null) {
     return {
       inputTokens: {

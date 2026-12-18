@@ -1,13 +1,13 @@
 import {
-  type LanguageModelV3,
-  type LanguageModelV3CallOptions,
-  type LanguageModelV3GenerateResult,
-  type LanguageModelV3StreamResult,
-  type LanguageModelV3StreamPart,
-  type LanguageModelV3Content,
-  type LanguageModelV3FinishReason,
-  type LanguageModelV3Usage,
-  type SharedV3Warning,
+  type LanguageModelV4,
+  type LanguageModelV4CallOptions,
+  type LanguageModelV4GenerateResult,
+  type LanguageModelV4StreamResult,
+  type LanguageModelV4StreamPart,
+  type LanguageModelV4Content,
+  type LanguageModelV4FinishReason,
+  type LanguageModelV4Usage,
+  type SharedV4Warning,
   APICallError,
 } from '@ai-sdk/provider';
 import {
@@ -36,13 +36,12 @@ import {
   getResponseMetadata,
   mapReasoningEffort,
   parseToolCallArgs,
-  type WatsonxReasoningLevel,
 } from './watsonx-chat-helpers';
 
 // --- Main Model Class ---
 
-export class WatsonxChatLanguageModel implements LanguageModelV3 {
-  readonly specificationVersion = 'v3' as const;
+export class WatsonxChatLanguageModel implements LanguageModelV4 {
+  readonly specificationVersion = 'v4' as const;
 
   readonly modelId: WatsonxChatModelId;
   private readonly config: WatsonxConfig;
@@ -66,11 +65,11 @@ export class WatsonxChatLanguageModel implements LanguageModelV3 {
     return this.config.generateId ?? defaultGenerateId;
   }
 
-  private async getArgs(options: LanguageModelV3CallOptions): Promise<{
+  private async getArgs(options: LanguageModelV4CallOptions): Promise<{
     body: Record<string, unknown>;
-    warnings: SharedV3Warning[];
+    warnings: SharedV4Warning[];
   }> {
-    const warnings: SharedV3Warning[] = [];
+    const warnings: SharedV4Warning[] = [];
 
     // Check for unsupported features
     if (options.frequencyPenalty != null) {
@@ -129,14 +128,12 @@ export class WatsonxChatLanguageModel implements LanguageModelV3 {
     // `reasoning_effort` field. Verified to scale reasoning length monotonically
     // (baseline → low → medium → high) on gpt-oss-120b. Quarkus's `thinking`
     // block is silently ignored on wx.ai-hosted models, so we use this shape.
-    // providerOptions.watsonx.reasoningEffort wins over ai@7's top-level
-    // `reasoning` option.
+    // providerOptions.watsonx.reasoningEffort wins over the top-level
+    // `reasoning` call option.
     if (watsonxOptions?.reasoningEffort != null) {
       body.reasoning_effort = watsonxOptions.reasoningEffort;
     } else {
-      const reasoning = (options as { reasoning?: WatsonxReasoningLevel })
-        .reasoning;
-      const reasoningEffort = mapReasoningEffort(reasoning, warnings);
+      const reasoningEffort = mapReasoningEffort(options.reasoning, warnings);
       if (reasoningEffort != null) {
         body.reasoning_effort = reasoningEffort;
       }
@@ -172,8 +169,8 @@ export class WatsonxChatLanguageModel implements LanguageModelV3 {
   }
 
   async doGenerate(
-    options: LanguageModelV3CallOptions
-  ): Promise<LanguageModelV3GenerateResult> {
+    options: LanguageModelV4CallOptions
+  ): Promise<LanguageModelV4GenerateResult> {
     const { body, warnings } = await this.getArgs(options);
     const apiKey = this.config.apiKey();
 
@@ -225,7 +222,7 @@ export class WatsonxChatLanguageModel implements LanguageModelV3 {
     }
 
     // Build content array
-    const content: LanguageModelV3Content[] = [];
+    const content: LanguageModelV4Content[] = [];
 
     // Reasoning models (e.g. openai/gpt-oss-*) surface chain-of-thought as
     // reasoning_content alongside the final answer. Emit it before text so
@@ -267,8 +264,8 @@ export class WatsonxChatLanguageModel implements LanguageModelV3 {
   }
 
   async doStream(
-    options: LanguageModelV3CallOptions
-  ): Promise<LanguageModelV3StreamResult> {
+    options: LanguageModelV4CallOptions
+  ): Promise<LanguageModelV4StreamResult> {
     const { body, warnings } = await this.getArgs(options);
     const apiKey = this.config.apiKey();
     const generateId = this.generateId;
@@ -315,11 +312,11 @@ export class WatsonxChatLanguageModel implements LanguageModelV3 {
     }
     const { value: source, responseHeaders } = result;
 
-    let usage: LanguageModelV3Usage = {
+    let usage: LanguageModelV4Usage = {
       inputTokens: { total: 0, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
       outputTokens: { total: 0, text: undefined, reasoning: undefined },
     };
-    let finishReason: LanguageModelV3FinishReason = {
+    let finishReason: LanguageModelV4FinishReason = {
       unified: 'other',
       raw: undefined,
     };
@@ -355,7 +352,7 @@ export class WatsonxChatLanguageModel implements LanguageModelV3 {
     };
 
     const finalize = (
-      controller: TransformStreamDefaultController<LanguageModelV3StreamPart>
+      controller: TransformStreamDefaultController<LanguageModelV4StreamPart>
     ) => {
       if (finalized) return;
       finalized = true;
@@ -379,9 +376,12 @@ export class WatsonxChatLanguageModel implements LanguageModelV3 {
       }
 
       // Override finish reason when tool calls are present — gpt-oss reports
-      // 'stop' instead of 'tool_calls' for tool-call responses.
+      // 'stop' instead of 'tool_calls' for tool-call responses. An interrupted
+      // stream stays interrupted: its tool-call arguments may be truncated.
       const finalFinishReason =
-        toolCallsInProgress.size > 0 && finishReason.unified !== 'tool-calls'
+        toolCallsInProgress.size > 0 &&
+        finishReason.unified !== 'tool-calls' &&
+        finishReason.unified !== 'interrupted'
           ? { unified: 'tool-calls' as const, raw: finishReason.raw }
           : finishReason;
 
@@ -403,7 +403,7 @@ export class WatsonxChatLanguageModel implements LanguageModelV3 {
     const stream = source.pipeThrough(
       new TransformStream<
         ParseResult<z.infer<typeof watsonxChatChunkSchema>>,
-        LanguageModelV3StreamPart
+        LanguageModelV4StreamPart
       >({
         start(controller) {
           controller.enqueue({ type: 'stream-start', warnings });
@@ -531,6 +531,11 @@ export class WatsonxChatLanguageModel implements LanguageModelV3 {
         },
 
         flush(controller) {
+          // The stream ended without a finish_reason: the output may be
+          // incomplete, so the SDK must not continue or run tool calls.
+          if (!receivedFinishReason) {
+            finishReason = { unified: 'interrupted', raw: undefined };
+          }
           finalize(controller);
         },
       })

@@ -1,8 +1,8 @@
 import {
-  type LanguageModelV3,
-  type EmbeddingModelV3,
+  type LanguageModelV4,
+  type EmbeddingModelV4,
   NoSuchModelError,
-  type ProviderV3,
+  type ProviderV4,
 } from '@ai-sdk/provider';
 import {
   type FetchFunction,
@@ -53,20 +53,20 @@ export interface WatsonxProviderSettings {
   generateId?: () => string;
 }
 
-export interface WatsonxProvider extends ProviderV3 {
-  (modelId: WatsonxChatModelId): LanguageModelV3;
+export interface WatsonxProvider extends ProviderV4 {
+  (modelId: WatsonxChatModelId): LanguageModelV4;
 
-  chat(modelId: WatsonxChatModelId): LanguageModelV3;
+  chat(modelId: WatsonxChatModelId): LanguageModelV4;
 
-  languageModel(modelId: WatsonxChatModelId): LanguageModelV3;
+  languageModel(modelId: WatsonxChatModelId): LanguageModelV4;
 
-  embeddingModel(modelId: WatsonxEmbeddingModelId): EmbeddingModelV3;
+  embeddingModel(modelId: WatsonxEmbeddingModelId): EmbeddingModelV4;
 
   /** @deprecated Use `embeddingModel` instead. */
   textEmbeddingModel(
     modelId: WatsonxEmbeddingModelId,
     settings?: WatsonxEmbeddingSettings
-  ): EmbeddingModelV3;
+  ): EmbeddingModelV4;
 }
 
 export function createWatsonx(options: WatsonxProviderSettings = {}): WatsonxProvider {
@@ -99,7 +99,7 @@ export function createWatsonx(options: WatsonxProviderSettings = {}): WatsonxPro
       `ai-sdk/watsonx/${PROVIDER_VERSION}`
     );
 
-  const createChatModel = (modelId: WatsonxChatModelId): LanguageModelV3 => {
+  const createChatModel = (modelId: WatsonxChatModelId): LanguageModelV4 => {
     return new WatsonxChatLanguageModel(modelId, {
       provider: 'watsonx.chat',
       baseURL,
@@ -114,7 +114,7 @@ export function createWatsonx(options: WatsonxProviderSettings = {}): WatsonxPro
   const createEmbeddingModel = (
     modelId: WatsonxEmbeddingModelId,
     settings: WatsonxEmbeddingSettings = {}
-  ): EmbeddingModelV3 => {
+  ): EmbeddingModelV4 => {
     return new WatsonxEmbeddingModel(modelId, settings, {
       provider: 'watsonx.embedding',
       baseURL,
@@ -125,7 +125,7 @@ export function createWatsonx(options: WatsonxProviderSettings = {}): WatsonxPro
     });
   };
 
-  const provider = function (modelId: WatsonxChatModelId): LanguageModelV3 {
+  const provider = function (modelId: WatsonxChatModelId): LanguageModelV4 {
     if (new.target) {
       throw new Error(
         'The watsonx model function cannot be called with the `new` keyword.'
@@ -134,7 +134,7 @@ export function createWatsonx(options: WatsonxProviderSettings = {}): WatsonxPro
     return createChatModel(modelId);
   };
 
-  provider.specificationVersion = 'v3' as const;
+  provider.specificationVersion = 'v4' as const;
   provider.chat = createChatModel;
   provider.languageModel = createChatModel;
   provider.embeddingModel = createEmbeddingModel;

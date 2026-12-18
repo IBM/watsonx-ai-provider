@@ -1,8 +1,14 @@
 import {
-  type LanguageModelV3CallOptions,
+  type LanguageModelV4CallOptions,
+  type LanguageModelV4FilePart,
+  type LanguageModelV4ToolResultOutput,
   UnsupportedFunctionalityError,
 } from '@ai-sdk/provider';
-import { convertUint8ArrayToBase64 } from '@ai-sdk/provider-utils';
+import {
+  convertToBase64,
+  getTopLevelMediaType,
+  resolveFullMediaType,
+} from '@ai-sdk/provider-utils';
 
 // --- API Types ---
 
@@ -26,7 +32,7 @@ export interface WatsonxMessage {
 // --- Message Conversion ---
 
 export function convertToWatsonxMessages(
-  options: LanguageModelV3CallOptions
+  options: LanguageModelV4CallOptions
 ): WatsonxMessage[] {
   const messages: WatsonxMessage[] = [];
 
@@ -42,30 +48,7 @@ export function convertToWatsonxMessages(
           if (part.type === 'text') {
             parts.push({ type: 'text', text: part.text });
           } else if (part.type === 'file') {
-            if (!part.mediaType.startsWith('image/')) {
-              throw new UnsupportedFunctionalityError({
-                functionality: `file parts with media type ${part.mediaType}`,
-                message:
-                  'watsonx.ai chat only supports image file parts; other media types are not supported.',
-              });
-            }
-            let imageUrl: string;
-            if (part.data instanceof URL) {
-              imageUrl = part.data.toString();
-            } else if (typeof part.data === 'string') {
-              imageUrl =
-                part.data.startsWith('data:') || part.data.startsWith('http')
-                  ? part.data
-                  : `data:${part.mediaType};base64,${part.data}`;
-            } else if (part.data instanceof Uint8Array) {
-              const base64 = convertUint8ArrayToBase64(part.data);
-              imageUrl = `data:${part.mediaType};base64,${base64}`;
-            } else {
-              throw new UnsupportedFunctionalityError({
-                functionality: 'file part with unknown data shape',
-              });
-            }
-            parts.push({ type: 'image_url', image_url: { url: imageUrl } });
+            parts.push(convertFilePart(part));
           }
         }
         // Collapse to a plain string when there's only one text part — keeps
@@ -108,18 +91,7 @@ export function convertToWatsonxMessages(
       case 'tool':
         for (const part of message.content) {
           if (part.type === 'tool-result') {
-            let resultContent: string;
-            if (part.output.type === 'text') {
-              resultContent = part.output.value;
-            } else if (part.output.type === 'json') {
-              resultContent = JSON.stringify(part.output.value);
-            } else if (part.output.type === 'error-text') {
-              resultContent = part.output.value;
-            } else if (part.output.type === 'error-json') {
-              resultContent = JSON.stringify(part.output.value);
-            } else {
-              resultContent = JSON.stringify(part.output);
-            }
+            const resultContent = convertToolOutput(part.output);
             messages.push({
               role: 'tool',
               tool_call_id: part.toolCallId,
@@ -132,4 +104,66 @@ export function convertToWatsonxMessages(
   }
 
   return messages;
+}
+
+/**
+ * wx.ai chat takes images (as `image_url`) and text. Inline text documents
+ * become text parts; everything else is rejected.
+ */
+function convertFilePart(part: LanguageModelV4FilePart): WatsonxContentPart {
+  const topLevel = getTopLevelMediaType(part.mediaType);
+
+  switch (part.data.type) {
+    case 'text':
+      if (topLevel === 'text') {
+        return { type: 'text', text: part.data.text };
+      }
+      break;
+    case 'url':
+      if (topLevel === 'image') {
+        return { type: 'image_url', image_url: { url: part.data.url.toString() } };
+      }
+      break;
+    case 'data':
+      if (topLevel === 'image') {
+        const mediaType = resolveFullMediaType({ part });
+        const base64 = convertToBase64(part.data.data);
+        return {
+          type: 'image_url',
+          image_url: { url: `data:${mediaType};base64,${base64}` },
+        };
+      }
+      break;
+    case 'reference':
+      throw new UnsupportedFunctionalityError({
+        functionality: 'file parts with provider references',
+        message: 'watsonx.ai has no file store; send the file as data or a URL instead.',
+      });
+  }
+
+  throw new UnsupportedFunctionalityError({
+    functionality: `file parts with media type ${part.mediaType}`,
+    message:
+      'watsonx.ai chat only supports image file parts (and inline text documents); other media types are not supported.',
+  });
+}
+
+/** wx.ai tool messages carry a single string. */
+function convertToolOutput(output: LanguageModelV4ToolResultOutput): string {
+  switch (output.type) {
+    case 'text':
+    case 'error-text':
+      return output.value;
+    case 'json':
+    case 'error-json':
+      return JSON.stringify(output.value);
+    case 'execution-denied':
+      return output.reason ?? 'Tool call execution denied.';
+    case 'content':
+      // Plain text content joins cleanly; anything with files falls back to
+      // JSON so no data is dropped.
+      return output.value.every((p) => p.type === 'text')
+        ? output.value.map((p) => (p as { text: string }).text).join('\n')
+        : JSON.stringify(output.value);
+  }
 }

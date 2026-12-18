@@ -32,7 +32,7 @@ describe('WatsonxEmbeddingModel', () => {
   describe('model properties', () => {
     it('should have correct specification version', () => {
       const model = createTestModel();
-      expect(model.specificationVersion).toBe('v3');
+      expect(model.specificationVersion).toBe('v4');
     });
 
     it('should have correct provider name', () => {
@@ -64,6 +64,28 @@ describe('WatsonxEmbeddingModel', () => {
   });
 
   describe('doEmbed', () => {
+    it('should warn that dimensions is unsupported and not send it', async () => {
+      global.fetch = vi.fn().mockImplementation((url: string) => {
+        if (url.includes('iam.cloud.ibm.com')) {
+          return createMockFetch({ response: createMockIAMResponse() })();
+        }
+        return createMockFetch({
+          response: createMockEmbeddingResponse({ embeddings: [[0.1]], inputTokenCount: 1 }),
+        })();
+      });
+
+      const result = await createTestModel().doEmbed({ values: ['Hi'], dimensions: 256 });
+
+      expect(result.warnings).toEqual([
+        expect.objectContaining({ type: 'unsupported', feature: 'dimensions' }),
+      ]);
+      const embedCall = (global.fetch as ReturnType<typeof vi.fn>).mock.calls.find(
+        (call) => call[0].includes('/ml/v1/text/embeddings')
+      );
+      const body = JSON.parse(embedCall![1].body);
+      expect(JSON.stringify(body)).not.toContain('256');
+    });
+
     it('should make API call and return embeddings', async () => {
       const mockEmbeddings = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]];
 
